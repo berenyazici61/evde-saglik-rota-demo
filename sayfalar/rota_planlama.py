@@ -18,6 +18,7 @@ import optimizasyon
 import oturum
 import planlama
 import rota_kayit
+import trafik
 import veritabani
 from ayarlar import saat
 
@@ -49,7 +50,10 @@ def ozet(s: optimizasyon.Sonuc) -> dict:
 
 
 def rotalari_goster(sonuc: optimizasyon.Sonuc):
-    components.html(harita.rota_haritasi(sonuc, merkez, lab).get_root().render(), height=520)
+    hm = harita.rota_haritasi(sonuc, merkez, lab, trafik=sonuc.trafik)
+    if sonuc.trafik and trafik.kullanilabilir():  # anlık trafikle hesaplandıysa yollar trafiğe göre renkli
+        harita.trafik_katmani(hm, trafik.api_anahtari())
+    components.html(hm.get_root().render(), height=520)
     kolonlar = st.columns(len(sonuc.rotalar))
     for k, (kol, r) in enumerate(zip(kolonlar, sonuc.rotalar)):
         with kol:
@@ -68,6 +72,18 @@ with st.sidebar:
         help="Deneme amaçlı: konumu bilinmeyen hastaların ziyaret süreleri hesaba katılsın diye "
              "merkezin 1–2 km çevresine yerleştirilir.")
     sure = st.slider("Çözüm süresi (saniye)", 5, 60, 10, help="Daha uzun süre genelde daha iyi rota demektir.")
+    trafik_acik = False
+    if trafik.kullanilabilir():
+        bugun_mu = tarih == dt.date.today()
+        trafik_acik = st.toggle(
+            "🚦 Anlık trafiği hesaba kat", value=bugun_mu, disabled=not bugun_mu,
+            help="Yol süreleri şu anki trafiğe göre hesaplanır. Yalnızca BUGÜNÜN rotası için anlamlıdır; "
+                 "yarının trafiği bugünden bilinemez. Servise hasta konumu gönderilmez, yalnızca ana yollardaki "
+                 "sabit noktalar sorgulanır.")
+        if not bugun_mu:
+            st.caption("🚦 Anlık trafik yalnızca bugünün rotası için kullanılabilir.")
+    elif ayarlar.TRAFIK_KULLANILABILIR:
+        st.caption("🚦 Anlık trafik için TomTom anahtarı tanımlı değil.")
     calistir = st.button("Rotaları oluştur", type="primary", width="stretch")
 
 gun = ayarlar.GUNLER[tarih.weekday()]
@@ -124,13 +140,21 @@ else:
 # Optimizasyonu çalıştır
 # ---------------------------------------------------------------------------
 if calistir:
+    durum = None
+    if trafik_acik:
+        with st.spinner("Anlık trafik alınıyor..."):
+            durum = trafik.guncel_durum()
+        if durum is None:
+            st.warning("Trafik servisine ulaşılamadı; rota trafiksiz hesaplanıyor."
+                       + (f" Servisin yanıtı: `{trafik.son_hata['metin']}`" if trafik.son_hata["metin"] else ""))
     with st.spinner("Rotalar hesaplanıyor..."):
         # Mevcut sistemin çözümü başlangıç olarak da kullanılır: optimize sonuç ondan kötü olamaz.
-        yeni, eski = planlama.hesapla(z, sure_limiti_sn=sure)
-    st.session_state["rota"] = {"anahtar": (tarih_str, varsay), "yeni": yeni, "eski": eski, "z": z}
+        yeni, eski = planlama.hesapla(z, sure_limiti_sn=sure, trafik=durum.carpanlar if durum else None)
+    st.session_state["rota"] = {"anahtar": (tarih_str, varsay, trafik_acik), "yeni": yeni, "eski": eski, "z": z,
+                                "trafik_durumu": durum}
 
 hesap = st.session_state.get("rota")
-if not hesap or hesap["anahtar"] != (tarih_str, varsay):
+if not hesap or hesap["anahtar"] != (tarih_str, varsay, trafik_acik):
     st.caption("Yeni rota hesaplamak için soldaki **Rotaları oluştur** düğmesine basın.")
     st.stop()
 
@@ -138,6 +162,14 @@ yeni, eski, z = hesap["yeni"], hesap["eski"], hesap["z"]
 
 st.divider()
 st.subheader("Yeni hesaplanan rota")
+if hesap.get("trafik_durumu"):
+    td = hesap["trafik_durumu"]
+    yogun = sum(c >= 1.5 for c in td.carpanlar)
+    orta = sum(1.15 <= c < 1.5 for c in td.carpanlar)
+    st.info(f"🚦 Yol süreleri **{dt.datetime.fromtimestamp(td.zaman).strftime('%H:%M')}** itibarıyla anlık trafikle "
+            f"hesaplandı: {len(td.carpanlar)} bölgeden 🔴 {yogun} yoğun, 🟠 {orta} orta, "
+            f"🟢 {len(td.carpanlar) - yogun - orta} akıcı (ortalama süre çarpanı ×{td.ortalama_yavaslama:.2f}). "
+            "Mevcut bölge sistemi de aynı trafikle hesaplandı.")
 
 # Kaydet
 with st.container(border=True):
@@ -148,7 +180,8 @@ with st.container(border=True):
     if st.button("💾 Rotayı kaydet ve ekiplere gönder", type="primary", disabled=not uzerine):
         rota_kayit.kaydet(tarih_str, gun, yeni, kullanici["id"], karsilastirma=eski, kaynak="elle")
         veritabani.iz_kaydi(kullanici["id"], "Rota kaydedildi",
-                            f"{tarih_str} · {sum(r.hasta_sayisi for r in yeni.rotalar)} hasta")
+                            f"{tarih_str} · {sum(r.hasta_sayisi for r in yeni.rotalar)} hasta"
+                            + (" · anlık trafikle" if yeni.trafik else ""))
         st.session_state.pop("rota", None)
         st.success("Rota kaydedildi.")
         st.rerun()

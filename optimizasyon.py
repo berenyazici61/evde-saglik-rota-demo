@@ -65,6 +65,7 @@ class Sonuc:
     rotalar: list[EkipRotasi]
     atlanan: list[str]
     cozum_bulundu: bool
+    trafik: tuple | None = None   # hesapta kullanılan anlık trafik çarpanları (yoksa None)
 
     @property
     def en_gec_bitis(self) -> int:
@@ -131,12 +132,15 @@ def rota_coz(
     ekip_adlari: list[str] | None = None,
     sure_limiti_sn: int = 10,
     baslangic: "Sonuc | None" = None,
+    trafik: tuple | None = None,
 ) -> Sonuc:
     """
     ziyaretler: hasta_kodu, enlem, boylam, sure_dk, kan_alimi, islemler sütunları olmalı
                 (konumu olmayan satırlar önceden çıkarılmalı).
     baslangic:  isteğe bağlı başlangıç çözümü (ör. mevcut bölge sistemi). Verilirse
                 sonuç, amaç fonksiyonuna göre bu çözümden kötü olamaz.
+    trafik:     anlık trafik çarpanları (trafik.TrafikDurumu.carpanlar) ya da None. Verilirse yol süreleri
+                o anki trafiğe göre hesaplanır (yalnızca bugünün rotası için anlamlı).
     """
     ekip_adlari = ekip_adlari or [f"Ekip {k + 1}" for k in range(ekip_sayisi)]
     z = ziyaretler.reset_index(drop=True)
@@ -151,7 +155,7 @@ def rota_coz(
     noktalar = [merkez] + list(zip(z["enlem"], z["boylam"])) + [lab] * b
     tur = ["Merkez"] + ["Hasta"] * n + ["7M Hastanesi"] * b
     hizmet = [0] + [int(s) for s in z["sure_dk"]] + [0] * b
-    yol = mesafe.sure_matrisi(noktalar)
+    yol = mesafe.sure_matrisi(noktalar, trafik)
 
     cikis = ayarlar.dakika(ayarlar.CIKIS_SAATI)
     lab_suresi = ayarlar.KAN_TESLIM_SURESI_DK
@@ -214,7 +218,7 @@ def rota_coz(
 
     def oku(cozum, manager, routing, zaman) -> Sonuc:
         return _cozumu_oku(cozum, routing, manager, zaman, ekip_sayisi, ekip_adlari,
-                           noktalar, tur, hizmet, z, n, lab_suresi)
+                           noktalar, tur, hizmet, z, n, lab_suresi, trafik)
 
     adaylar = []  # (amaç değeri, Sonuc)
     manager, routing, zaman = model_kur()
@@ -260,7 +264,7 @@ def _baslangic_rotalari(baslangic: "Sonuc", z, n, kan_hastalari, manager, ekip_s
 
 
 def _cozumu_oku(cozum, routing, manager, zaman, ekip_sayisi, ekip_adlari,
-                noktalar, tur, hizmet, z, n, lab_suresi) -> "Sonuc":
+                noktalar, tur, hizmet, z, n, lab_suresi, trafik=None) -> "Sonuc":
     """OR-Tools çözümünü okunabilir Sonuc nesnesine çevirir."""
     rotalar = []
     for k in range(ekip_sayisi):
@@ -271,7 +275,7 @@ def _cozumu_oku(cozum, routing, manager, zaman, ekip_sayisi, ekip_adlari,
             node = manager.IndexToNode(idx)
             varis = cozum.Value(zaman.CumulVar(idx))
             if onceki is not None:
-                rota.km += mesafe.yol_km(noktalar[onceki], noktalar[node])
+                rota.km += mesafe.yol_km(noktalar[onceki], noktalar[node], trafik)
             if tur[node] == "Merkez":
                 ad = ayarlar.MERKEZ["ad"]
                 rota.duraklar.append(Durak("Merkez", ad, *noktalar[node], varis, varis))
@@ -297,7 +301,7 @@ def _cozumu_oku(cozum, routing, manager, zaman, ekip_sayisi, ekip_adlari,
 
     atlanan = [z.loc[i - 1, "hasta_kodu"] for i in range(1, n + 1)
                if cozum.Value(routing.NextVar(manager.NodeToIndex(i))) == manager.NodeToIndex(i)]
-    return Sonuc(rotalar, atlanan, True)
+    return Sonuc(rotalar, atlanan, True, trafik)
 
 
 def atlama_nedeni(ziyaret: pd.Series, merkez, lab) -> str:
@@ -334,7 +338,7 @@ def bolge_bul(boylam: float) -> str:
     return "Orta"
 
 
-def mevcut_sistem_coz(ziyaretler, merkez, lab, sure_limiti_sn: int = 5) -> Sonuc:
+def mevcut_sistem_coz(ziyaretler, merkez, lab, sure_limiti_sn: int = 5, trafik: tuple | None = None) -> Sonuc:
     """Her bölgeye tek ekip: hastalar bölgelere sabit, her ekip kendi sırasını optimize eder."""
     z = ziyaretler.copy()
     z["bolge"] = z["boylam"].map(bolge_bul)
@@ -342,7 +346,7 @@ def mevcut_sistem_coz(ziyaretler, merkez, lab, sure_limiti_sn: int = 5) -> Sonuc
     for bolge in ["Batı", "Orta", "Doğu"]:
         alt = z[z["bolge"] == bolge]
         s = rota_coz(alt, merkez, lab, ekip_sayisi=1, ekip_adlari=[f"{bolge} ekibi"],
-                     sure_limiti_sn=sure_limiti_sn)
+                     sure_limiti_sn=sure_limiti_sn, trafik=trafik)
         rotalar += s.rotalar
         atlanan += s.atlanan
-    return Sonuc(rotalar, atlanan, True)
+    return Sonuc(rotalar, atlanan, True, trafik)
