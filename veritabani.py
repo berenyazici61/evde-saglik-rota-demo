@@ -18,6 +18,7 @@ Tablolar:
   rota_duraklari     her ekibin sıralı durakları (merkez, hastalar, 7M)
 """
 
+import datetime as dt
 import hashlib
 import secrets
 import sqlite3
@@ -194,6 +195,10 @@ def kur():
         _sutun_ekle(con, "rotalar", "mevcut_toplam_km", "REAL")
         _sutun_ekle(con, "rotalar", "kaynak", "TEXT")  # 'elle' veya 'otomatik'
         con.execute("UPDATE rotalar SET kaynak = 'elle' WHERE kaynak IS NULL")  # sütundan önceki kayıtlar
+        # Sürüm 3: hastanın kayıttan çıkışı (vefat, tedaviyi bırakma...). Geçmiş kayıtlar silinmez.
+        _sutun_ekle(con, "hastalar", "cikis_tarihi", "TEXT")
+        _sutun_ekle(con, "hastalar", "cikis_nedeni", "TEXT")
+        _sutun_ekle(con, "hastalar", "cikis_notu", "TEXT")
 
 
 def tablo(sql: str, parametreler=()) -> pd.DataFrame:
@@ -315,11 +320,46 @@ def hasta_kaydet(hasta: dict, gunler: list[str]):
                  tani = excluded.tani, mahalle = excluded.mahalle, konum_tarifi = excluded.konum_tarifi,
                  enlem = excluded.enlem, boylam = excluded.boylam, konum_kaynagi = excluded.konum_kaynagi,
                  notlar = excluded.notlar, aktif = excluded.aktif,
+                 cikis_tarihi = CASE WHEN excluded.aktif = 1 THEN NULL ELSE cikis_tarihi END,
+                 cikis_nedeni = CASE WHEN excluded.aktif = 1 THEN NULL ELSE cikis_nedeni END,
+                 cikis_notu = CASE WHEN excluded.aktif = 1 THEN NULL ELSE cikis_notu END,
                  guncelleme = datetime('now', 'localtime')""",
             degerler)
         con.execute("DELETE FROM ziyaret_plani WHERE hasta_kodu = ?", (hasta["hasta_kodu"],))
         con.executemany("INSERT INTO ziyaret_plani (hasta_kodu, gun) VALUES (?, ?)",
                         [(hasta["hasta_kodu"], g) for g in gunler])
+
+
+CIKIS_NEDENLERI = ["Vefat", "Tedaviyi bıraktı / taburcu oldu", "Başka kuruma nakil", "Diğer"]
+
+
+def hasta_cikar(hasta_kodu: str, tarih: str, neden: str, notu: str | None) -> dict:
+    """Hastayı kayıttan çıkarır (vefat, tedaviyi bırakma vb.). GELECEĞİ etkileyen kısım silinir:
+    hasta pasif olur, haftalık ziyaret günleri silinir ve bugünden SONRAKİ kayıtlı rotalardan çıkarılır.
+    GEÇMİŞ silinmez: ziyaret kayıtları, doktor notları, geçmiş ve bugünkü rotalar, raporlar ve işlem
+    kaydı olduğu gibi saklanır. Dönüş: {'gelecek_rotalar': [tarih...], 'bugun_rotada': bool}."""
+    bugun = dt.date.today().isoformat()
+    with baglanti() as con:
+        con.execute("""UPDATE hastalar SET aktif = 0, cikis_tarihi = ?, cikis_nedeni = ?, cikis_notu = ?,
+                         guncelleme = datetime('now', 'localtime') WHERE hasta_kodu = ?""",
+                    (tarih, neden, notu, hasta_kodu))
+        con.execute("DELETE FROM ziyaret_plani WHERE hasta_kodu = ?", (hasta_kodu,))
+        gelecek = [r[0] for r in con.execute(
+            """SELECT DISTINCT r.tarih FROM rota_duraklari d JOIN rotalar r ON r.id = d.rota_id
+               WHERE d.hasta_kodu = ? AND r.tarih > ? ORDER BY r.tarih""", (hasta_kodu, bugun))]
+        con.execute("""DELETE FROM rota_duraklari WHERE hasta_kodu = ? AND rota_id IN
+                         (SELECT id FROM rotalar WHERE tarih > ?)""", (hasta_kodu, bugun))
+        bugun_rotada = con.execute(
+            """SELECT 1 FROM rota_duraklari d JOIN rotalar r ON r.id = d.rota_id
+               WHERE d.hasta_kodu = ? AND r.tarih = ? LIMIT 1""", (hasta_kodu, bugun)).fetchone() is not None
+    return {"gelecek_rotalar": gelecek, "bugun_rotada": bugun_rotada}
+
+
+def hasta_geri_al(hasta_kodu: str):
+    """Kayıttan çıkışı geri alır: hasta yeniden aktif olur (ziyaret günleri yeniden girilmelidir)."""
+    with baglanti() as con:
+        con.execute("""UPDATE hastalar SET aktif = 1, cikis_tarihi = NULL, cikis_nedeni = NULL, cikis_notu = NULL,
+                         guncelleme = datetime('now', 'localtime') WHERE hasta_kodu = ?""", (hasta_kodu,))
 
 
 def yeni_hasta_kodu() -> str:

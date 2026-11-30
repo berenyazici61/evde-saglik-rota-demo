@@ -109,6 +109,8 @@ def rota_tablosu(r: optimizasyon.EkipRotasi) -> pd.DataFrame:
         elif d.tur == "7M Hastanesi":
             gec = d.ayrilis_dk - HEDEF_TESLIM  # teslimin bitişi 12:00'ye göre
             ne = f"Kan teslimi ({d.tup_sayisi} hasta)" + (f" · {gec} dk geç" if gec > 0 else "")
+        elif d.tur == optimizasyon.OGLE:
+            ne = f"🍽️ {ayarlar.OGLE_ARASI_SURE_DK} dk mola"
         else:
             ne = "Çıkış" if not satirlar else f"Dönüş + {ayarlar.MERKEZ_DONUS_SURESI_DK} dk ekipman teslimi"
         satirlar.append({"Varış": saat(d.varis_dk), "Ayrılış": saat(d.ayrilis_dk),

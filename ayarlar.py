@@ -113,6 +113,12 @@ KAN_TESLIM_SURESI_MAX_DK = 20
 KAN_TESLIM_SURESI_DK = (KAN_TESLIM_SURESI_MIN_DK + KAN_TESLIM_SURESI_MAX_DK + 1) // 2  # = 18
 # Her ekip kendi aldığı kanı teslim eder. Kan alım günleri değiştirilemez.
 
+# Öğle arası (kullanıcı kararı, 30.11.2026): kan teslim süresi (12:15) bittikten sonra her ekip, o an yaptığı
+# ziyareti bitirince 45 dk mola verir. Ekip 12:15'ten önce işini bitirip merkeze döndüyse mola gerekmez.
+OGLE_ARASI_BASLANGIC = "12:15"      # mola bu saatten önce başlayamaz
+OGLE_ARASI_SURE_DK = 45
+OGLE_ARASI_PENCERE_DK = 180         # mola en geç 12:15 + 180 dk = 15:15'te başlamış olmalı
+
 # Amaç fonksiyonu ağırlıkları (ikisi eşit önemde)
 AGIRLIK_EN_GEC_BITIS = 1            # en geç biten ekibin bitiş süresi (dk)
 AGIRLIK_TOPLAM_YOL = 1              # tüm ekiplerin toplam yol süresi (dk)

@@ -26,11 +26,12 @@ import ayarlar
 import mesafe
 
 ATLAMA_CEZASI = 1_000_000  # bir hastayı atlamak çok pahalı: yalnızca imkânsızsa atlanır
+OGLE = "Öğle arası"        # öğle arası durağının türü ve adı
 
 
 @dataclass
 class Durak:
-    tur: str                 # "Merkez", "Hasta", "7M Hastanesi"
+    tur: str                 # "Merkez", "Hasta", "7M Hastanesi", "Öğle arası"
     ad: str
     enlem: float
     boylam: float
@@ -85,6 +86,41 @@ class Sonuc:
         son = ayarlar.dakika(ayarlar.KAN_TESLIM_SON_SAAT)
         return sum(max(0, d.ayrilis_dk - son) for r in self.rotalar for d in r.duraklar
                    if d.tur == "7M Hastanesi")
+
+
+def ogle_arasi_uygula(duraklar: list, sabit_son: int = 0) -> int:
+    """45 dk öğle arasını rotaya ekler ve sonraki duraklari 45 dk kaydırır (yerinde). Eklenen molanın
+    başlangıcını döndürür; mola gerekmiyorsa 0.
+
+    Kural (kullanıcı kararı, 30.11.2026): kan teslim süresi bittikten sonra (12:15) her ekip, o an yaptığı
+    ziyareti bitirince mola verir; o an yoldaysa 12:15'te mola verir. Ekip 12:15'ten önce merkeze dönmüşse
+    mola gerekmez. Mola, son ayrıldığı durağın yerinde gösterilir.
+    sabit_son: bu indekse kadarki duraklar (gün içi revizyonda yapılmış olanlar) kaydırılmaz.
+
+    Optimizasyon molasız yapılır, mola sonradan eklenir: 12:15'ten sonra çalışan her ekip aynı 45 dk'yı
+    verdiğinden rotaların karşılaştırması (en geç bitiş, toplam yol) pratikte değişmez; kan teslimi 12:15'ten
+    önce bittiği için moladan etkilenmez."""
+    if any(d.tur == OGLE for d in duraklar) or len(duraklar) < 2:
+        return 0
+    t0 = ayarlar.dakika(ayarlar.OGLE_ARASI_BASLANGIC)
+    if duraklar[-1].varis_dk <= t0:          # 12:15'ten önce merkeze döndü
+        return 0
+    # molanın ekleneceği yer: 12:15'te sürmekte olan (ya da 12:15'ten sonra başlayan ilk) durağın önü/arkası
+    j = next(i for i in range(1, len(duraklar)) if duraklar[i].ayrilis_dk >= t0 or i == len(duraklar) - 1)
+    d = duraklar[j]
+    if d.varis_dk < t0 and j < len(duraklar) - 1:   # 12:15'te ziyarette / teslimde: bitince mola
+        sonra, baslangic = j, d.ayrilis_dk
+    else:                                            # 12:15'te yolda: 12:15'te mola
+        sonra, baslangic = j - 1, max(t0, duraklar[j - 1].ayrilis_dk)
+    if sonra < sabit_son:                            # yapılmış kısım kaydırılamaz
+        sonra, baslangic = sabit_son, max(t0, duraklar[sabit_son].ayrilis_dk)
+    sure = ayarlar.OGLE_ARASI_SURE_DK
+    for x in duraklar[sonra + 1:]:
+        x.varis_dk += sure
+        x.ayrilis_dk += sure
+    yer = duraklar[sonra]
+    duraklar.insert(sonra + 1, Durak(OGLE, OGLE, yer.enlem, yer.boylam, baslangic, baslangic + sure))
+    return baslangic
 
 
 def rota_coz(
@@ -149,6 +185,7 @@ def rota_coz(
             zaman.CumulVar(routing.Start(k)).SetRange(cikis, cikis)       # K5: 09:00 çıkış
         # Amacın 2. parçası: en geç biten ekibin süresi, C_max − 09:00 (ağırlık AGIRLIK_EN_GEC_BITIS)
         zaman.SetGlobalSpanCostCoefficient(ayarlar.AGIRLIK_EN_GEC_BITIS)
+        # (Öğle arası çözümden sonra eklenir: ogle_arasi_uygula)
 
         # K1: her hasta bir kez (imkânsızsa çok yüksek cezayla atlanabilir -> raporlanır)
         for i in range(1, n + 1):
@@ -253,6 +290,7 @@ def _cozumu_oku(cozum, routing, manager, zaman, ekip_sayisi, ekip_adlari,
                 break
             onceki = node
             idx = cozum.Value(routing.NextVar(idx))
+        ogle_arasi_uygula(rota.duraklar)
         rota.bitis_dk = rota.duraklar[-1].varis_dk + ayarlar.MERKEZ_DONUS_SURESI_DK
         rota.duraklar[-1].ayrilis_dk = rota.bitis_dk
         rotalar.append(rota)

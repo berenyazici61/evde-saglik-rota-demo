@@ -27,7 +27,7 @@ from ortools.constraint_solver import pywrapcp, routing_enums_pb2
 
 import ayarlar
 import mesafe
-from optimizasyon import ATLAMA_CEZASI, Durak, EkipRotasi, Sonuc
+from optimizasyon import ATLAMA_CEZASI, OGLE, Durak, EkipRotasi, Sonuc, ogle_arasi_uygula
 from ayarlar import saat
 
 OLAY_TURLERI = {"acil": "🚨 Acil hasta", "saatli": "🕒 Yeni hasta (saatli)", "uzama": "⏱️ Ziyaret uzadı",
@@ -214,6 +214,10 @@ def revize_et(plan: Sonuc, an_dk: int, tamamlanan: set[str], olaylar: list[Olay]
     lab_suresi = ayarlar.KAN_TESLIM_SURESI_DK
     hedef = ayarlar.dakika(ayarlar.KAN_TESLIM_SON_SAAT) - lab_suresi
     son = hedef + ayarlar.KAN_TESLIM_ESNEKLIK_DK
+    # Öğle arası çözümden sonra eklenir (optimizasyon.ogle_arasi_uygula). Henüz mola vermemiş ekiplerde 12:15
+    # sonrası model saatleri gerçek saatten 45 dk geridir; saatli ziyaretlerin saati buna göre çevrilir.
+    ogle_t0, ogle_sure = ayarlar.dakika(ayarlar.OGLE_ARASI_BASLANGIC), ayarlar.OGLE_ARASI_SURE_DK
+    molasiz = [k for k, e in enumerate(durumlar) if not any(d.tur == OGLE for d in e.sabit)]
 
     def model_kur():
         manager = pywrapcp.RoutingIndexManager(len(noktalar), E, [1 + k for k in range(E)], [0] * E)
@@ -252,9 +256,16 @@ def revize_et(plan: Sonuc, an_dk: int, tamamlanan: set[str], olaylar: list[Olay]
                 zaman.SetCumulVarSoftUpperBound(idx, an_dk, ayarlar.ACIL_BEKLEME_AGIRLIGI)
             if pd.notna(z.loc[i, "hedef_dk"]):  # saatli: ziyaret hedef saatten önce başlayamaz (ekip bekler),
                 hedef_i = int(z.loc[i, "hedef_dk"])  # hedef + tolerans aşılırsa her dakika ağır cezalı
-                zaman.CumulVar(idx).SetMin(hedef_i)
-                zaman.SetCumulVarSoftUpperBound(idx, hedef_i + int(z.loc[i, "tolerans_dk"]),
-                                                ayarlar.SAATLI_GECIKME_AGIRLIGI)
+                # molasız ekipte 12:15 sonrası model saati = gerçek saat − 45 (mola sonradan eklenecek)
+                fark = min(ogle_sure, max(0, hedef_i - ogle_t0))
+                if fark and molasiz:
+                    molasiz_mi = solver.IsMemberVar(routing.VehicleVar(idx), molasiz)
+                    solver.Add(zaman.CumulVar(idx) + fark * molasiz_mi >= hedef_i)
+                    zaman.CumulVar(idx).SetMin(hedef_i - fark)
+                else:
+                    zaman.CumulVar(idx).SetMin(hedef_i)
+                ust = hedef_i + int(z.loc[i, "tolerans_dk"]) - (fark if len(molasiz) == E else 0)
+                zaman.SetCumulVarSoftUpperBound(idx, ust, ayarlar.SAATLI_GECIKME_AGIRLIGI)
 
         for t, i in enumerate(kan):  # yeni kan alımları: alım-teslim çifti (sabah modeliyle aynı)
             alim, teslim = manager.NodeToIndex(ilk_hasta + i), manager.NodeToIndex(ilk_kopya + t)
@@ -404,7 +415,10 @@ def _oku(cozum, manager, routing, zaman, durumlar, z, noktalar, tur, hizmet, tup
                 yeni = []
             else:  # merkeze dönmüş ekip yeniden çıkıyor: önceki dönüş durağı ara durak olur
                 duraklar[-1].ayrilis_dk = duraklar[-1].varis_dk
+        sabit_son = len(duraklar) - 1
         duraklar += yeni
+        if yeni:  # henüz mola verilmediyse öğle arası (yapılmış kısım kaydırılmaz)
+            ogle_arasi_uygula(duraklar, sabit_son)
         r = EkipRotasi(f"Ekip {e.ekip_no}", duraklar, round(km, 2), duraklar[-1].ayrilis_dk)
         rotalar.append(r)
 
@@ -436,6 +450,6 @@ def durum_tablosu(durumlar: list[EkipDurumu], an_dk: int) -> pd.DataFrame:
             "Yeni işe hazır": saat(e.hazir_dk),
             "Tamamlanan": ", ".join(e.tamamlanan) or "–",
             "Kalan hasta": sum(d.tur == "Hasta" for d in e.kalan),
-            "Araçtaki kan": e.tasinan_kan or "–",
+            "Araçtaki kan": str(e.tasinan_kan) if e.tasinan_kan else "–",  # tek tür (metin) tablo için
         })
     return pd.DataFrame(satirlar)

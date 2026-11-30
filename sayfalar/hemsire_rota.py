@@ -16,6 +16,7 @@ import rota_kayit
 import veri_yukle
 import veritabani
 from ayarlar import saat
+from optimizasyon import OGLE
 
 kullanici = oturum.rol_gerekli("hemsire")
 st.title("🚐 Bugünkü Rotam")
@@ -81,6 +82,9 @@ for i, d in enumerate(rota.duraklar):
     elif d.tur == "7M Hastanesi":
         st.markdown(f"🏥 **{saat(d.varis_dk)}–{saat(d.ayrilis_dk)}** · 7M Hastanesi · "
                     f"kan teslimi ({d.tup_sayisi} hasta)")
+    elif d.tur == OGLE:
+        st.markdown(f"🍽️ **{saat(d.varis_dk)}–{saat(d.ayrilis_dk)}** · Öğle arası "
+                    f"({ayarlar.OGLE_ARASI_SURE_DK} dk)")
     else:
         sira += 1
         h = hastalar.loc[d.ad] if d.ad in hastalar.index else None
