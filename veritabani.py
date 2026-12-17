@@ -158,6 +158,18 @@ CREATE TABLE IF NOT EXISTS rota_revizyonlari (
     kayit_zamani        TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 
+-- Ziyaret kaydı düzeltmeleri: kayıt değiştirilince ya da iptal edilince eski hali ve neden burada saklanır
+CREATE TABLE IF NOT EXISTS ziyaret_duzeltmeleri (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    kayit_id        INTEGER NOT NULL REFERENCES ziyaret_kayitlari(id),
+    zaman           TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    kullanici_id    INTEGER NOT NULL REFERENCES kullanicilar(id),
+    islem           TEXT NOT NULL CHECK (islem IN ('Düzeltme', 'İptal')),
+    neden           TEXT NOT NULL,
+    eski_degerler   TEXT NOT NULL,
+    yeni_degerler   TEXT
+);
+
 -- Doktorların aylık rutin kontrol rotaları: her tarih ve doktor için bir rota (hemşire ekiplerinden ayrı araç)
 CREATE TABLE IF NOT EXISTS doktor_rotalari (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -227,6 +239,8 @@ def kur():
         _sutun_ekle(con, "hastalar", "cikis_notu", "TEXT")
         # Sürüm 4: rotanın hangi trafik verisiyle hesaplandığı (anlık / 1 haftalık / 3 haftalık / yok)
         _sutun_ekle(con, "rotalar", "trafik_kaynagi", "TEXT")
+        # Sürüm 5: ziyaret kaydı iptali (kayıt silinmez, iptal işaretlenir; eski hali ziyaret_duzeltmeleri'nde)
+        _sutun_ekle(con, "ziyaret_kayitlari", "iptal", "INTEGER NOT NULL DEFAULT 0")
 
 
 def tablo(sql: str, parametreler=()) -> pd.DataFrame:
@@ -443,10 +457,16 @@ def ziyaret_kaydi_ekle(kayit: dict) -> int:
 
 
 def ziyaret_kayitlari(hasta_kodu: str | None = None, tarih: str | None = None,
-                      kullanici_id: int | None = None) -> pd.DataFrame:
-    sql = """SELECT z.id, z.tarih, z.hasta_kodu, k.ad_soyad AS kaydeden, z.yapilan_islemler, z.tansiyon,
-                    z.nabiz, z.ates, z.seker, z.spo2, z.notlar, z.kayit_zamani
+                      kullanici_id: int | None = None, iptaller_dahil: bool = False) -> pd.DataFrame:
+    """Ziyaret kayıtları. İptal edilen kayıtlar varsayılan olarak gelmez (sayımlara ve raporlara girmez).
+    'duzeltme' sütunu: kaydın kaç kez düzeltildiği."""
+    sql = """SELECT z.id, z.tarih, z.hasta_kodu, k.kullanici_adi, k.ad_soyad AS kaydeden, z.yapilan_islemler,
+                    z.tansiyon, z.nabiz, z.ates, z.seker, z.spo2, z.notlar, z.kayit_zamani, z.kullanici_id, z.iptal,
+                    (SELECT COUNT(*) FROM ziyaret_duzeltmeleri d WHERE d.kayit_id = z.id
+                       AND d.islem = 'Düzeltme') AS duzeltme
              FROM ziyaret_kayitlari z JOIN kullanicilar k ON k.id = z.kullanici_id WHERE 1 = 1"""
+    if not iptaller_dahil:
+        sql += " AND z.iptal = 0"
     p = []
     if hasta_kodu:
         sql += " AND z.hasta_kodu = ?"
@@ -465,7 +485,82 @@ def ziyaret_kayitlari_aralik(baslangic: str, bitis: str) -> pd.DataFrame:
     return tablo("""SELECT z.tarih, z.hasta_kodu, z.kullanici_id, k.ad_soyad AS kaydeden, k.ekip_no,
                            z.yapilan_islemler
                     FROM ziyaret_kayitlari z JOIN kullanicilar k ON k.id = z.kullanici_id
-                    WHERE z.tarih BETWEEN ? AND ?""", (baslangic, bitis))
+                    WHERE z.tarih BETWEEN ? AND ? AND z.iptal = 0""", (baslangic, bitis))
+
+
+DUZELTILEBILIR_ALANLAR = ["yapilan_islemler", "tansiyon", "nabiz", "ates", "seker", "spo2", "notlar"]
+
+
+def ziyaret_kaydi_duzeltilebilir_mi(kayit: dict, kullanici_id: int, bugun: dt.date | None = None) -> str | None:
+    """Kayıt bu kullanıcı tarafından düzeltilebilir / iptal edilebilir mi? Değilse nedenini döndürür.
+    Kural: yalnızca kaydı giren hemşire, ziyaret tarihinden itibaren ZIYARET_DUZELTME_GUN gün içinde."""
+    bugun = bugun or dt.date.today()
+    if int(kayit["kullanici_id"]) != int(kullanici_id):
+        return "Yalnızca kaydı giren hemşire düzeltebilir."
+    if int(kayit.get("iptal") or 0):
+        return "Bu kayıt iptal edilmiş."
+    gecen = (bugun - dt.date.fromisoformat(kayit["tarih"])).days
+    if gecen > ayarlar.ZIYARET_DUZELTME_GUN:
+        return (f"Ziyaretin üzerinden {gecen} gün geçmiş; kayıtlar en fazla {ayarlar.ZIYARET_DUZELTME_GUN} gün içinde "
+                "düzeltilebilir. Gerekirse yeni bir kayıtla açıklama girin.")
+    return None
+
+
+def _kayit_satiri(con, kayit_id: int) -> dict:
+    satir = con.execute("SELECT * FROM ziyaret_kayitlari WHERE id = ?", (kayit_id,)).fetchone()
+    if satir is None:
+        raise ValueError("Kayıt bulunamadı.")
+    return dict(satir)
+
+
+def ziyaret_kaydi_duzelt(kayit_id: int, yeni: dict, kullanici_id: int, neden: str) -> bool:
+    """Kaydı düzeltir; eski hali ve neden ziyaret_duzeltmeleri'ne yazılır. Değişiklik yoksa False."""
+    import json
+    if not neden.strip():
+        raise ValueError("Düzeltme nedeni yazılmalı.")
+    with baglanti() as con:
+        eski = _kayit_satiri(con, kayit_id)
+        engel = ziyaret_kaydi_duzeltilebilir_mi(eski, kullanici_id)
+        if engel:
+            raise PermissionError(engel)
+        eski_d = {a: eski[a] for a in DUZELTILEBILIR_ALANLAR}
+        yeni_d = {a: yeni.get(a) for a in DUZELTILEBILIR_ALANLAR}
+        if eski_d == yeni_d:
+            return False
+        con.execute(f"UPDATE ziyaret_kayitlari SET {', '.join(f'{a} = ?' for a in DUZELTILEBILIR_ALANLAR)} "
+                    "WHERE id = ?", [yeni_d[a] for a in DUZELTILEBILIR_ALANLAR] + [kayit_id])
+        con.execute("""INSERT INTO ziyaret_duzeltmeleri (kayit_id, kullanici_id, islem, neden, eski_degerler,
+                                                          yeni_degerler) VALUES (?, ?, 'Düzeltme', ?, ?, ?)""",
+                    (kayit_id, kullanici_id, neden.strip(), json.dumps(eski_d, ensure_ascii=False),
+                     json.dumps(yeni_d, ensure_ascii=False)))
+    return True
+
+
+def ziyaret_kaydi_iptal(kayit_id: int, kullanici_id: int, neden: str):
+    """Kaydı iptal eder (yanlış hastaya / yanlış tarihe girilen kayıt). Kayıt silinmez, iptal işaretlenir."""
+    import json
+    if not neden.strip():
+        raise ValueError("İptal nedeni yazılmalı.")
+    with baglanti() as con:
+        eski = _kayit_satiri(con, kayit_id)
+        engel = ziyaret_kaydi_duzeltilebilir_mi(eski, kullanici_id)
+        if engel:
+            raise PermissionError(engel)
+        con.execute("UPDATE ziyaret_kayitlari SET iptal = 1 WHERE id = ?", (kayit_id,))
+        con.execute("""INSERT INTO ziyaret_duzeltmeleri (kayit_id, kullanici_id, islem, neden, eski_degerler)
+                       VALUES (?, ?, 'İptal', ?, ?)""",
+                    (kayit_id, kullanici_id, neden.strip(),
+                     json.dumps({a: eski[a] for a in ["hasta_kodu", "tarih"] + DUZELTILEBILIR_ALANLAR},
+                                ensure_ascii=False)))
+
+
+def ziyaret_duzeltmeleri(hasta_kodu: str) -> pd.DataFrame:
+    """Bir hastanın kayıtlarındaki bütün düzeltme ve iptaller (yeniden eskiye)."""
+    return tablo("""SELECT d.zaman, z.tarih AS ziyaret_tarihi, d.islem, k.ad_soyad AS yapan, d.neden,
+                           d.eski_degerler, d.yeni_degerler
+                    FROM ziyaret_duzeltmeleri d JOIN ziyaret_kayitlari z ON z.id = d.kayit_id
+                    JOIN kullanicilar k ON k.id = d.kullanici_id
+                    WHERE z.hasta_kodu = ? ORDER BY d.id DESC""", (hasta_kodu,))
 
 
 def doktor_notu_ekle(kayit: dict) -> int:

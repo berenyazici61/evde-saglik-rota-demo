@@ -104,6 +104,9 @@ TOPLAM_DOKTOR = 2          # doktorlar ayda 1 rutin kontrol + acil durumlar
 # Doktor rutin kontrolleri (kullanıcı kararı, 17.12.2026): doktorlar hemşirelerden AYRI araçla, kendi rotalarıyla
 # çıkar; her aktif hasta her takvim ayında bir kez görülür; bir kontrol 20 dk. Acil doktor ziyaretleri planlanmaz.
 DOKTOR_ZIYARET_DK = 20
+# Ziyaret kaydı düzeltme (17.12.2026): kaydı giren hemşire, ziyaret tarihinden itibaren bu kadar gün içinde
+# kaydını düzeltebilir ya da iptal edebilir (neden zorunlu, eski hali saklanır). VARSAYIM
+ZIYARET_DUZELTME_GUN = 7
 DOKTOR_IS_GUNLERI = ["Pzt", "Sal", "Çar", "Per", "Cum"]    # VARSAYIM: hafta içi
 DOKTOR_GUNLUK_HASTA = 6            # VARSAYIM: bir doktorun bir günde gördüğü en fazla hasta (ekranda değiştirilebilir)
 DOKTOR_MESAI_BITIS = "16:30"       # VARSAYIM: doktor bu saatten önce merkeze dönmüş olmalı (aşılırsa uyarı)
