@@ -25,10 +25,11 @@ def kaydet(tarih: str, gun: str, sonuc: optimizasyon.Sonuc, kullanici_id: int | 
         con.execute("DELETE FROM rotalar WHERE tarih = ?", (tarih,))  # eski plan + durakları (CASCADE)
         rota_id = con.execute(
             """INSERT INTO rotalar (tarih, gun, olusturan_id, en_gec_bitis_dk, toplam_km, kan_gecikmesi_dk, atlanan,
-                                    mevcut_en_gec_bitis_dk, mevcut_toplam_km, kaynak)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                    mevcut_en_gec_bitis_dk, mevcut_toplam_km, kaynak, trafik_kaynagi)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (tarih, gun, kullanici_id, sonuc.en_gec_bitis, round(sonuc.toplam_km, 2),
-             sonuc.kan_gecikmesi_dk, ",".join(sonuc.atlanan), *mevcut_degerler, kaynak)).lastrowid
+             sonuc.kan_gecikmesi_dk, ",".join(sonuc.atlanan), *mevcut_degerler, kaynak,
+             sonuc.trafik_kaynagi)).lastrowid
         for ekip_no, r in enumerate(sonuc.rotalar, start=1):
             con.execute("INSERT INTO rota_ekipleri (rota_id, ekip_no, km, bitis_dk) VALUES (?, ?, ?, ?)",
                         (rota_id, ekip_no, round(r.km, 2), r.bitis_dk))
@@ -66,7 +67,7 @@ def yukle(tarih: str):
                 d.islemler or "", bool(d.kan_alimi), int(d.tup_sayisi)))
         rotalar.append(rota)
     atlanan = [k for k in (bilgi["atlanan"] or "").split(",") if k]
-    return bilgi, optimizasyon.Sonuc(rotalar, atlanan, True)
+    return bilgi, optimizasyon.Sonuc(rotalar, atlanan, True, trafik_kaynagi=bilgi.get("trafik_kaynagi") or None)
 
 
 def revizyon_kaydet(tarih: str, gun: str, eski_bilgi: dict, eski: optimizasyon.Sonuc, rs, olay_saati_dk: int,

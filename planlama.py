@@ -32,10 +32,14 @@ def gunun_verisi(tarih: dt.date, konumsuzlari_varsay: bool = True):
     return gun, tum, z
 
 
-def hesapla(z, sure_limiti_sn: int = 10, trafik: tuple | None = None):
+def hesapla(z, sure_limiti_sn: int = 10, trafik: tuple | None = None, profil: dict | None = None,
+            trafik_kaynagi: str | None = None):
     """(optimize, mevcut_bolge_sistemi) çözümlerini döndürür. Optimize çözüm mevcut sistemden kötü olamaz.
-    trafik: anlık trafik çarpanları (bugünün rotası için); iki sistem de aynı trafikle hesaplanır."""
+    trafik: anlık trafik çarpanları (bugünün rotası için); profil: geçmiş trafik yoğunluğu profili (o günün
+    haftanın günü için, trafik_profili.gun_profili). İki sistem de aynı trafikle hesaplanır."""
     merkez, lab = sabit_noktalar()
-    eski = optimizasyon.mevcut_sistem_coz(z, merkez, lab, sure_limiti_sn=max(3, sure_limiti_sn // 2), trafik=trafik)
-    yeni = optimizasyon.rota_coz(z, merkez, lab, sure_limiti_sn=sure_limiti_sn, baslangic=eski, trafik=trafik)
+    eski = optimizasyon.mevcut_sistem_coz(z, merkez, lab, sure_limiti_sn=max(3, sure_limiti_sn // 2), trafik=trafik,
+                                          profil=profil, trafik_kaynagi=trafik_kaynagi)
+    yeni = optimizasyon.rota_coz(z, merkez, lab, sure_limiti_sn=sure_limiti_sn, baslangic=eski, trafik=trafik,
+                                 profil=profil, trafik_kaynagi=trafik_kaynagi)
     return yeni, eski

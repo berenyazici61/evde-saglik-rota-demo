@@ -110,6 +110,14 @@ def trafik_ornek_noktalari() -> list:
     return [(round(float(koord[i, 0]), 5), round(float(koord[i, 1]), 5)) for i in ornek]
 
 
+def bolge_bul(enlem: float, boylam: float) -> int:
+    """Bir noktanın trafik bölgesi: en yakın sabit örnek noktanın sırası (trafik_ornek_noktalari ile aynı sıra)."""
+    noktalar = trafik_ornek_noktalari()
+    kat = math.cos(math.radians(enlem))
+    return min(range(len(noktalar)),
+               key=lambda i: (noktalar[i][0] - enlem) ** 2 + ((noktalar[i][1] - boylam) * kat) ** 2)
+
+
 def _dugum_carpani(trafik):
     """Trafik çarpanları (örnek nokta başına) -> düğüm başına çarpan listesi; trafik yoksa None."""
     if not trafik:

@@ -199,6 +199,8 @@ def kur():
         _sutun_ekle(con, "hastalar", "cikis_tarihi", "TEXT")
         _sutun_ekle(con, "hastalar", "cikis_nedeni", "TEXT")
         _sutun_ekle(con, "hastalar", "cikis_notu", "TEXT")
+        # Sürüm 4: rotanın hangi trafik verisiyle hesaplandığı (anlık / 1 haftalık / 3 haftalık / yok)
+        _sutun_ekle(con, "rotalar", "trafik_kaynagi", "TEXT")
 
 
 def tablo(sql: str, parametreler=()) -> pd.DataFrame:

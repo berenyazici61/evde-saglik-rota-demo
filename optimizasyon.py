@@ -24,6 +24,7 @@ from ortools.constraint_solver import pywrapcp, routing_enums_pb2
 
 import ayarlar
 import mesafe
+import trafik_profili
 
 ATLAMA_CEZASI = 1_000_000  # bir hastayı atlamak çok pahalı: yalnızca imkânsızsa atlanır
 OGLE = "Öğle arası"        # öğle arası durağının türü ve adı
@@ -65,7 +66,8 @@ class Sonuc:
     rotalar: list[EkipRotasi]
     atlanan: list[str]
     cozum_bulundu: bool
-    trafik: tuple | None = None   # hesapta kullanılan anlık trafik çarpanları (yoksa None)
+    trafik: tuple | None = None   # hesapta kullanılan trafik çarpanları (anlık ya da profilin ortalaması)
+    trafik_kaynagi: str | None = None   # örn. "Anlık trafik (08:30)", "3 haftalık trafik yoğunluğu verisine göre"
 
     @property
     def en_gec_bitis(self) -> int:
@@ -124,6 +126,35 @@ def ogle_arasi_uygula(duraklar: list, sabit_son: int = 0) -> int:
     return baslangic
 
 
+def profil_ile_zamanla(duraklar: list, profil: dict) -> list:
+    """Geçmiş trafik profiliyle saate göre zamanlama: rotanın sırası aynı kalır, her yolculuğun süresi yola
+    çıkılan saatin 30 dakikalık dilimindeki trafik çarpanlarıyla yeniden hesaplanır. Ziyaret ve teslim süreleri
+    değişmez. Öğle arası (ogle_arasi_uygula ile aynı kural) burada, gerçek saatlere göre eklenir."""
+    t0, sure = ayarlar.dakika(ayarlar.OGLE_ARASI_BASLANGIC), ayarlar.OGLE_ARASI_SURE_DK
+    hizmet = [d.ayrilis_dk - d.varis_dk for d in duraklar]
+    yeni = [duraklar[0]]
+    ogle = any(d.tur == OGLE for d in duraklar)
+    for d, h in zip(duraklar[1:], hizmet[1:]):
+        if d.tur == OGLE:
+            continue
+        onceki = yeni[-1]
+        cikis = onceki.ayrilis_dk
+        if not ogle and cikis >= t0:                 # 12:15'te ziyaretteydi: bitince mola
+            yeni.append(Durak(OGLE, OGLE, onceki.enlem, onceki.boylam, cikis, cikis + sure))
+            cikis += sure
+            ogle = True
+        yol = mesafe.yol_suresi_dk((onceki.enlem, onceki.boylam), (d.enlem, d.boylam),
+                                   trafik_profili.dilim_carpani(profil, cikis))
+        varis = cikis + yol
+        if not ogle and cikis < t0 < varis:          # 12:15'te yoldaydı: 12:15'te mola
+            yeni.append(Durak(OGLE, OGLE, onceki.enlem, onceki.boylam, t0, t0 + sure))
+            varis += sure
+            ogle = True
+        d.varis_dk, d.ayrilis_dk = varis, varis + h
+        yeni.append(d)
+    return yeni
+
+
 def rota_coz(
     ziyaretler: pd.DataFrame,
     merkez: tuple[float, float],
@@ -133,6 +164,8 @@ def rota_coz(
     sure_limiti_sn: int = 10,
     baslangic: "Sonuc | None" = None,
     trafik: tuple | None = None,
+    profil: dict | None = None,
+    trafik_kaynagi: str | None = None,
 ) -> Sonuc:
     """
     ziyaretler: hasta_kodu, enlem, boylam, sure_dk, kan_alimi, islemler sütunları olmalı
@@ -141,7 +174,12 @@ def rota_coz(
                 sonuç, amaç fonksiyonuna göre bu çözümden kötü olamaz.
     trafik:     anlık trafik çarpanları (trafik.TrafikDurumu.carpanlar) ya da None. Verilirse yol süreleri
                 o anki trafiğe göre hesaplanır (yalnızca bugünün rotası için anlamlı).
+    profil:     geçmiş trafik yoğunluğu profili {dilim dk: çarpanlar} (trafik_profili.gun_profili). Verilirse
+                rota çalışma saatlerinin ortalama trafiğiyle optimize edilir, sonra her yolculuk yola çıkılan
+                saatin dilimindeki trafikle yeniden zamanlanır.
     """
+    if profil and trafik is None:
+        trafik = trafik_profili.ortalama(profil)
     ekip_adlari = ekip_adlari or [f"Ekip {k + 1}" for k in range(ekip_sayisi)]
     z = ziyaretler.reset_index(drop=True)
     n = len(z)
@@ -218,7 +256,7 @@ def rota_coz(
 
     def oku(cozum, manager, routing, zaman) -> Sonuc:
         return _cozumu_oku(cozum, routing, manager, zaman, ekip_sayisi, ekip_adlari,
-                           noktalar, tur, hizmet, z, n, lab_suresi, trafik)
+                           noktalar, tur, hizmet, z, n, lab_suresi, trafik, profil, trafik_kaynagi)
 
     adaylar = []  # (amaç değeri, Sonuc)
     manager, routing, zaman = model_kur()
@@ -264,7 +302,8 @@ def _baslangic_rotalari(baslangic: "Sonuc", z, n, kan_hastalari, manager, ekip_s
 
 
 def _cozumu_oku(cozum, routing, manager, zaman, ekip_sayisi, ekip_adlari,
-                noktalar, tur, hizmet, z, n, lab_suresi, trafik=None) -> "Sonuc":
+                noktalar, tur, hizmet, z, n, lab_suresi, trafik=None, profil=None,
+                trafik_kaynagi=None) -> "Sonuc":
     """OR-Tools çözümünü okunabilir Sonuc nesnesine çevirir."""
     rotalar = []
     for k in range(ekip_sayisi):
@@ -294,14 +333,17 @@ def _cozumu_oku(cozum, routing, manager, zaman, ekip_sayisi, ekip_adlari,
                 break
             onceki = node
             idx = cozum.Value(routing.NextVar(idx))
-        ogle_arasi_uygula(rota.duraklar)
+        if profil:   # saate göre trafik: her yolculuk çıkış saatinin diliminde; öğle arası da burada eklenir
+            rota.duraklar = profil_ile_zamanla(rota.duraklar, profil)
+        else:
+            ogle_arasi_uygula(rota.duraklar)
         rota.bitis_dk = rota.duraklar[-1].varis_dk + ayarlar.MERKEZ_DONUS_SURESI_DK
         rota.duraklar[-1].ayrilis_dk = rota.bitis_dk
         rotalar.append(rota)
 
     atlanan = [z.loc[i - 1, "hasta_kodu"] for i in range(1, n + 1)
                if cozum.Value(routing.NextVar(manager.NodeToIndex(i))) == manager.NodeToIndex(i)]
-    return Sonuc(rotalar, atlanan, True, trafik)
+    return Sonuc(rotalar, atlanan, True, trafik, trafik_kaynagi)
 
 
 def atlama_nedeni(ziyaret: pd.Series, merkez, lab) -> str:
@@ -338,7 +380,8 @@ def bolge_bul(boylam: float) -> str:
     return "Orta"
 
 
-def mevcut_sistem_coz(ziyaretler, merkez, lab, sure_limiti_sn: int = 5, trafik: tuple | None = None) -> Sonuc:
+def mevcut_sistem_coz(ziyaretler, merkez, lab, sure_limiti_sn: int = 5, trafik: tuple | None = None,
+                      profil: dict | None = None, trafik_kaynagi: str | None = None) -> Sonuc:
     """Her bölgeye tek ekip: hastalar bölgelere sabit, her ekip kendi sırasını optimize eder."""
     z = ziyaretler.copy()
     z["bolge"] = z["boylam"].map(bolge_bul)
@@ -346,7 +389,8 @@ def mevcut_sistem_coz(ziyaretler, merkez, lab, sure_limiti_sn: int = 5, trafik: 
     for bolge in ["Batı", "Orta", "Doğu"]:
         alt = z[z["bolge"] == bolge]
         s = rota_coz(alt, merkez, lab, ekip_sayisi=1, ekip_adlari=[f"{bolge} ekibi"],
-                     sure_limiti_sn=sure_limiti_sn, trafik=trafik)
+                     sure_limiti_sn=sure_limiti_sn, trafik=trafik, profil=profil)
         rotalar += s.rotalar
         atlanan += s.atlanan
-    return Sonuc(rotalar, atlanan, True, trafik)
+    return Sonuc(rotalar, atlanan, True, trafik or (trafik_profili.ortalama(profil) if profil else None),
+                 trafik_kaynagi)
