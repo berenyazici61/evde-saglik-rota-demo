@@ -101,6 +101,16 @@ HEMSIRE_PER_EKIP = 3       # 3 hemşire aynı eve birlikte giriyor
 TOPLAM_HEMSIRE = 9
 TOPLAM_DOKTOR = 2          # doktorlar ayda 1 rutin kontrol + acil durumlar
 
+# Doktor rutin kontrolleri (kullanıcı kararı, 17.12.2026): doktorlar hemşirelerden AYRI araçla, kendi rotalarıyla
+# çıkar; her aktif hasta her takvim ayında bir kez görülür; bir kontrol 20 dk. Acil doktor ziyaretleri planlanmaz.
+DOKTOR_ZIYARET_DK = 20
+DOKTOR_IS_GUNLERI = ["Pzt", "Sal", "Çar", "Per", "Cum"]    # VARSAYIM: hafta içi
+DOKTOR_GUNLUK_HASTA = 6            # VARSAYIM: bir doktorun bir günde gördüğü en fazla hasta (ekranda değiştirilebilir)
+DOKTOR_MESAI_BITIS = "16:30"       # VARSAYIM: doktor bu saatten önce merkeze dönmüş olmalı (aşılırsa uyarı)
+# Sabit tarihli resmî tatiller (ay, gün): doktor rutin kontrolü planlanmaz. Dinî bayramlar her yıl değiştiği
+# için burada yok; o günler plandan sonra yönetici tarafından kontrol edilmeli.
+RESMI_TATILLER = [(1, 1), (4, 23), (5, 1), (5, 19), (7, 15), (8, 30), (10, 29)]
+
 # ---------------------------------------------------------------------------
 # Zaman kuralları
 # ---------------------------------------------------------------------------

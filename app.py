@@ -27,6 +27,8 @@ SAYFALAR = {
     "genel": st.Page(S + "genel_bakis.py", title="Genel Bakış", icon=":material/dashboard:"),
     "rota": st.Page(S + "rota_planlama.py", title="Rota Planlama", icon=":material/route:"),
     "revizyon": st.Page(S + "rota_revizyon.py", title="Gün İçi Değişiklik", icon=":material/emergency:"),
+    "drota": st.Page(S + "doktor_rota_planlama.py", title="Doktor Rotaları", icon=":material/stethoscope:"),
+    "dbenim": st.Page(S + "doktor_rota.py", title="Rotam", icon=":material/directions_car:"),
     "rapor": st.Page(S + "raporlar.py", title="Raporlar", icon=":material/bar_chart:"),
     "hastalar": st.Page(S + "hastalar.py", title="Hastalar", icon=":material/patient_list:"),
     "personel": st.Page(S + "personel.py", title="Personel", icon=":material/badge:"),
@@ -41,12 +43,12 @@ SAYFALAR = {
 # Hangi rol hangi sayfaları görür
 ROL_MENUSU = {
     "yonetici": {
-        "Planlama": ["genel", "rota", "revizyon", "rapor"],
+        "Planlama": ["genel", "rota", "revizyon", "drota", "rapor"],
         "Kayıtlar": ["hastalar", "personel", "iz", "yedek"],
         "Hesap": ["hesabim"],
     },
     "doktor": {
-        "Hastalar": ["doktor", "genel"],
+        "Hastalar": ["dbenim", "doktor", "genel"],
         "Hesap": ["hesabim"],
     },
     "hemsire": {

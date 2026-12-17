@@ -38,8 +38,30 @@ def hesapla(z, sure_limiti_sn: int = 10, trafik: tuple | None = None, profil: di
     trafik: anlık trafik çarpanları (bugünün rotası için); profil: geçmiş trafik yoğunluğu profili (o günün
     haftanın günü için, trafik_profili.gun_profili). İki sistem de aynı trafikle hesaplanır."""
     merkez, lab = sabit_noktalar()
-    eski = optimizasyon.mevcut_sistem_coz(z, merkez, lab, sure_limiti_sn=max(3, sure_limiti_sn // 2), trafik=trafik,
-                                          profil=profil, trafik_kaynagi=trafik_kaynagi)
-    yeni = optimizasyon.rota_coz(z, merkez, lab, sure_limiti_sn=sure_limiti_sn, baslangic=eski, trafik=trafik,
-                                 profil=profil, trafik_kaynagi=trafik_kaynagi)
+    eski = _teslime_uydur(lambda pay: optimizasyon.mevcut_sistem_coz(
+        z, merkez, lab, sure_limiti_sn=max(3, sure_limiti_sn // 2), trafik=trafik, profil=profil,
+        trafik_kaynagi=trafik_kaynagi, teslim_payi=pay), profil)
+    yeni = _teslime_uydur(lambda pay: optimizasyon.rota_coz(
+        z, merkez, lab, sure_limiti_sn=sure_limiti_sn, baslangic=eski, trafik=trafik, profil=profil,
+        trafik_kaynagi=trafik_kaynagi, teslim_payi=pay), profil)
     return yeni, eski
+
+
+def _teslime_uydur(coz, profil, en_fazla_deneme: int = 3):
+    """Saate bağlı trafikle (profil) yeniden zamanlamada kan teslimi 12:15'i geçerse, teslim sınırları aşım kadar
+    (+2 dk) öne çekilerek yeniden çözülür. Öne çekme yeni bir hastanın rotaya sığmamasına yol açarsa önceki çözüm
+    korunur (aşım ekranda uyarı olarak gösterilir). Trafiksiz / anlık trafikte saatler değişmediği için gerekmez."""
+    sonuc = coz(0)
+    if not profil:
+        return sonuc
+    pay = 0
+    for _ in range(en_fazla_deneme):
+        asim = sonuc.kan_siniri_asimi_dk
+        if asim <= 0:
+            break
+        pay += asim + 2
+        aday = coz(pay)
+        if len(aday.atlanan) > len(sonuc.atlanan):
+            break
+        sonuc = aday
+    return sonuc

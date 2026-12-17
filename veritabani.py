@@ -157,6 +157,32 @@ CREATE TABLE IF NOT EXISTS rota_revizyonlari (
     kullanici_id        INTEGER REFERENCES kullanicilar(id),
     kayit_zamani        TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
+
+-- Doktorların aylık rutin kontrol rotaları: her tarih ve doktor için bir rota (hemşire ekiplerinden ayrı araç)
+CREATE TABLE IF NOT EXISTS doktor_rotalari (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    tarih           TEXT NOT NULL,
+    doktor_id       INTEGER NOT NULL REFERENCES kullanicilar(id),
+    olusturan_id    INTEGER REFERENCES kullanicilar(id),
+    olusturma       TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    km              REAL,
+    bitis_dk        INTEGER,
+    trafik_kaynagi  TEXT,
+    UNIQUE (tarih, doktor_id)
+);
+
+CREATE TABLE IF NOT EXISTS doktor_rota_duraklari (
+    rota_id     INTEGER NOT NULL REFERENCES doktor_rotalari(id) ON DELETE CASCADE,
+    sira        INTEGER NOT NULL,
+    tur         TEXT NOT NULL,
+    ad          TEXT NOT NULL,
+    hasta_kodu  TEXT REFERENCES hastalar(hasta_kodu),
+    enlem       REAL,
+    boylam      REAL,
+    varis_dk    INTEGER,
+    ayrilis_dk  INTEGER,
+    PRIMARY KEY (rota_id, sira)
+);
 """
 
 
@@ -351,6 +377,9 @@ def hasta_cikar(hasta_kodu: str, tarih: str, neden: str, notu: str | None) -> di
                WHERE d.hasta_kodu = ? AND r.tarih > ? ORDER BY r.tarih""", (hasta_kodu, bugun))]
         con.execute("""DELETE FROM rota_duraklari WHERE hasta_kodu = ? AND rota_id IN
                          (SELECT id FROM rotalar WHERE tarih > ?)""", (hasta_kodu, bugun))
+        # gelecekteki doktor rutin kontrolleri de silinir (rota saatleri yeniden hesaplanmaz; doktor durağı atlar)
+        con.execute("""DELETE FROM doktor_rota_duraklari WHERE hasta_kodu = ? AND rota_id IN
+                         (SELECT id FROM doktor_rotalari WHERE tarih > ?)""", (hasta_kodu, bugun))
         bugun_rotada = con.execute(
             """SELECT 1 FROM rota_duraklari d JOIN rotalar r ON r.id = d.rota_id
                WHERE d.hasta_kodu = ? AND r.tarih = ? LIMIT 1""", (hasta_kodu, bugun)).fetchone() is not None

@@ -169,6 +169,16 @@ if len(cozumler) < 3:
 st.markdown("Üç rota da aynı hastalar ve aynı kurallarla optimize edildi. Trafikli rotalarda her yolculuk, yola "
             f"çıkılan saatin (30 dakikalık dilim) **{gun_adi}** günü trafik yoğunluğuyla zamanlandı.")
 st.table(pd.DataFrame({SECENEKLER[k]: ozet(y) for k, (y, _e) in cozumler.items()}))
+# Kan teslim kontrolü: trafikli rotalarda saatler yeniden hesaplandığı için teslim saati ayrıca denetlenir
+for k, (y, _e) in cozumler.items():
+    if y.kan_siniri_asimi_dk > 0:
+        st.error(f"🩸 **{SECENEKLER[k]}:** kan teslimi kesin sınırı (12:15) **{y.kan_siniri_asimi_dk} dk** aşıyor. "
+                 "Program teslim sınırını öne çekerek yeniden denedi ama başka bir hastayı rotadan çıkarmadan "
+                 "yetiştiremedi. Bu rotayı göndermeden önce kan alınacak hastaları kontrol edin ya da başka bir "
+                 "rota seçin.")
+    elif y.kan_gecikmesi_dk > 0:
+        st.warning(f"🩸 **{SECENEKLER[k]}:** kan teslimi 12:00'yi geçiyor (toplam {y.kan_gecikmesi_dk} dk), ancak "
+                   "izin verilen 12:15 sınırı içinde.")
 secili = st.radio("**Gönderilecek rotayı seçin**", list(cozumler), format_func=SECENEKLER.get)
 yeni, eski = cozumler[secili]
 st.info(f"Seçilen: **{SECENEKLER[secili]}**"

@@ -34,7 +34,7 @@ def giris_ekrani():
             "**Bu bir demodur; bütün hasta ve personel bilgileri uydurmadır.**\n\n"
             f"Aşağıdaki hesaplarla girebilirsiniz (parola hepsi için: `{ayarlar.DEMO_PAROLASI}`):\n"
             "- `yonetici`: rota planlama, raporlar, hastalar, personel\n"
-            "- `doktor1`: hasta takibi, not ve talimat\n"
+            "- `doktor1`, `doktor2`: rutin kontrol rotası, hasta takibi, not ve talimat\n"
             "- `hemsire1` (Ekip 1), `hemsire4` (Ekip 2), `hemsire7` (Ekip 3): günlük rota ve ziyaret kaydı",
             icon=":material/science:")
 

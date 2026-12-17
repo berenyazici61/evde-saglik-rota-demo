@@ -84,6 +84,12 @@ class Sonuc:
         return sum(r.bitis_dk - cikis for r in self.rotalar if r.hasta_sayisi)
 
     @property
+    def kan_siniri_asimi_dk(self) -> int:
+        """Kan teslim bitişinin kesin sınırı (12:15) en çok kaç dakika aştığı; aşmıyorsa 0."""
+        sinir = ayarlar.dakika(ayarlar.KAN_TESLIM_SON_SAAT) + ayarlar.KAN_TESLIM_ESNEKLIK_DK
+        return max([0] + [d.ayrilis_dk - sinir for r in self.rotalar for d in r.duraklar if d.tur == "7M Hastanesi"])
+
+    @property
     def kan_gecikmesi_dk(self) -> int:
         """Teslim bitişinin 12:00'yi geçtiği toplam süre (dk)."""
         son = ayarlar.dakika(ayarlar.KAN_TESLIM_SON_SAAT)
@@ -166,6 +172,7 @@ def rota_coz(
     trafik: tuple | None = None,
     profil: dict | None = None,
     trafik_kaynagi: str | None = None,
+    teslim_payi: int = 0,
 ) -> Sonuc:
     """
     ziyaretler: hasta_kodu, enlem, boylam, sure_dk, kan_alimi, islemler sütunları olmalı
@@ -201,6 +208,9 @@ def rota_coz(
     # Modelde teslim düğümünün zamanı varış olduğu için sınırlar teslim süresi kadar öne çekilir.
     hedef_teslim = ayarlar.dakika(ayarlar.KAN_TESLIM_SON_SAAT) - lab_suresi                # 12:00 bitiş -> 11:42 varış
     son_teslim = hedef_teslim + ayarlar.KAN_TESLIM_ESNEKLIK_DK                              # 12:15 bitiş -> 11:57 varış
+    # teslim_payi: saate bağlı trafikle yeniden zamanlamada teslim geç kalırsa sınırlar bu kadar öne çekilir
+    hedef_teslim -= teslim_payi
+    son_teslim -= teslim_payi
 
     def model_kur():
         """Modeli sıfırdan kurar. (OR-Tools çözülmüş bir modele başlangıç rotası okuyamadığı
@@ -381,7 +391,8 @@ def bolge_bul(boylam: float) -> str:
 
 
 def mevcut_sistem_coz(ziyaretler, merkez, lab, sure_limiti_sn: int = 5, trafik: tuple | None = None,
-                      profil: dict | None = None, trafik_kaynagi: str | None = None) -> Sonuc:
+                      profil: dict | None = None, trafik_kaynagi: str | None = None,
+                      teslim_payi: int = 0) -> Sonuc:
     """Her bölgeye tek ekip: hastalar bölgelere sabit, her ekip kendi sırasını optimize eder."""
     z = ziyaretler.copy()
     z["bolge"] = z["boylam"].map(bolge_bul)
@@ -389,7 +400,7 @@ def mevcut_sistem_coz(ziyaretler, merkez, lab, sure_limiti_sn: int = 5, trafik: 
     for bolge in ["Batı", "Orta", "Doğu"]:
         alt = z[z["bolge"] == bolge]
         s = rota_coz(alt, merkez, lab, ekip_sayisi=1, ekip_adlari=[f"{bolge} ekibi"],
-                     sure_limiti_sn=sure_limiti_sn, trafik=trafik, profil=profil)
+                     sure_limiti_sn=sure_limiti_sn, trafik=trafik, profil=profil, teslim_payi=teslim_payi)
         rotalar += s.rotalar
         atlanan += s.atlanan
     return Sonuc(rotalar, atlanan, True, trafik or (trafik_profili.ortalama(profil) if profil else None),
