@@ -12,8 +12,8 @@ from pathlib import Path
 
 DOSYA = Path(__file__).parent / "harita_verisi" / "trafik_profili.json"
 VERI_SETLERI = {
-    "1_hafta": "1 haftalık trafik yoğunluğu verisine göre",
-    "3_hafta": "3 haftalık trafik yoğunluğu verisine göre",
+    "1_hafta": "1 haftalık trafikle optimize rota",
+    "3_hafta": "3 haftalık trafikle optimize rota",
 }
 _onbellek: dict = {"zaman": None, "veri": None}
 
@@ -57,7 +57,7 @@ def ortalama(profil: dict, bas: int = 9 * 60, son: int = 15 * 60) -> tuple:
 
 
 def aciklama(veri_seti: str) -> str:
-    """Örn. '1 haftalık trafik yoğunluğu verisine göre (20.07–26.07.2026)'."""
+    """Örn. '1 haftalık trafikle optimize rota (20.07–26.07.2026)'."""
     v = yukle()
     ad = VERI_SETLERI[veri_seti]
     if not v or veri_seti not in v["veri_setleri"]:

@@ -103,7 +103,7 @@ def gun_rotasi(hastalar: pd.DataFrame, tarih: dt.date, doktor: str, sure_limiti_
                       "boylam": hastalar["boylam"].values, "sure_dk": ayarlar.DOKTOR_ZIYARET_DK,
                       "kan_alimi": False, "islemler": ISLEM})
     gun = ayarlar.GUNLER[tarih.weekday()]
-    profil, kaynak = None, "Trafiği hesaba katmadan"
+    profil, kaynak = None, "Trafiksiz optimize rota"
     if trafik_profili.var_mi("3_hafta"):
         profil, kaynak = trafik_profili.gun_profili("3_hafta", gun), trafik_profili.aciklama("3_hafta")
     s = optimizasyon.rota_coz(z, merkez, lab, ekip_sayisi=1, ekip_adlari=[doktor], sure_limiti_sn=sure_limiti_sn,

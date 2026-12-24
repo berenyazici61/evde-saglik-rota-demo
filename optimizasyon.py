@@ -67,7 +67,7 @@ class Sonuc:
     atlanan: list[str]
     cozum_bulundu: bool
     trafik: tuple | None = None   # hesapta kullanılan trafik çarpanları (anlık ya da profilin ortalaması)
-    trafik_kaynagi: str | None = None   # örn. "Anlık trafik (08:30)", "3 haftalık trafik yoğunluğu verisine göre"
+    trafik_kaynagi: str | None = None   # örn. "Anlık trafik (08:30)", "3 haftalık trafikle optimize rota"
 
     @property
     def en_gec_bitis(self) -> int:

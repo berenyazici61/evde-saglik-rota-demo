@@ -75,14 +75,14 @@ with st.sidebar:
              "merkezin 1–2 km çevresine yerleştirilir.")
     sure = st.slider("Çözüm süresi (saniye)", 5, 60, 10, help="Daha uzun süre genelde daha iyi rota demektir.")
     calistir = st.button("Rotaları oluştur", type="primary", width="stretch")
-    st.caption("Üç rota birden hesaplanır: trafiği hesaba katmadan, 1 haftalık ve 3 haftalık trafik yoğunluğuna "
-               "göre. Hangisinin gönderileceğini siz seçersiniz.")
+    st.caption("Üç rota birden hesaplanır: trafiksiz, 1 haftalık trafikle ve 3 haftalık trafikle optimize rota. "
+               "Hangisinin gönderileceğini siz seçersiniz.")
 
-# Rota Planlama'daki üç seçenek (kullanıcı kararı, 17.12.2026)
+# Rota Planlama'daki üç seçenek (kullanıcı kararı, 17.12.2026; isimler 24.12.2026'da kısaltıldı)
 SECENEKLER = {
-    "trafiksiz": "1 · Trafiği hesaba katmadan optimize rota",
-    "1_hafta": "2 · 1 haftalık trafik yoğunluğuna göre optimize rota",
-    "3_hafta": "3 · 3 haftalık trafik yoğunluğuna göre optimize rota",
+    "trafiksiz": "1 · Trafiksiz optimize rota",
+    "1_hafta": "2 · 1 haftalık trafikle optimize rota",
+    "3_hafta": "3 · 3 haftalık trafikle optimize rota",
 }
 
 gun = ayarlar.GUNLER[tarih.weekday()]
@@ -144,7 +144,7 @@ if calistir:
     cozumler = {}
     with st.spinner(f"Rota hesaplanıyor: {SECENEKLER['trafiksiz']}..."):
         # Mevcut sistemin çözümü başlangıç olarak da kullanılır: optimize sonuç ondan kötü olamaz.
-        cozumler["trafiksiz"] = planlama.hesapla(z, sure_limiti_sn=sure, trafik_kaynagi="Trafiği hesaba katmadan")
+        cozumler["trafiksiz"] = planlama.hesapla(z, sure_limiti_sn=sure, trafik_kaynagi="Trafiksiz optimize rota")
     for vs in trafik_profili.VERI_SETLERI:   # o günün (haftanın günü) geçmiş trafik yoğunluğu profili
         if not trafik_profili.var_mi(vs):
             continue
